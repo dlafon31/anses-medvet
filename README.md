@@ -48,3 +48,57 @@ disponible si la copie est indisponible.
 Garde-fou : une table n'est jamais réécrite si sa colonne clé (utilisée par les références) ou
 l'une de ses colonnes de référence n'est pas trouvée dans l'onglet.
 L'inventaire des onglets et en-têtes du fichier est publié dans `data/inventaire.json`.
+
+---
+
+# Actualisation de la base des médicaments humains (BDPM – ANSM) dans Grist
+
+Même principe pour le document « Base des médicaments humains (ANSM) » : le site de la base de
+données publique des médicaments n'autorise pas non plus les requêtes CORS. Le même workflow
+copie chaque nuit les fichiers texte de la page
+<https://base-donnees-publique.medicaments.gouv.fr/telechargement> et les publie sous `ansm/`.
+
+| Fichier | Rôle |
+|---|---|
+| `site/ansm/index.html`, `site/ansm/js/widget.js` | Interface du widget |
+| `site/ansm/js/bdpm.js` | Moteur (sans DOM) : décodage, découpage, conversions, comparaison, écriture par lots |
+| `scripts/miroir_bdpm.py` | Copie des fichiers et relevé des dates (appelé par le workflow) |
+| `tests/ansm-bdpm.test.js` | Tests du moteur avec une fausse API Grist |
+
+| Ressource | URL |
+|---|---|
+| Widget | `https://dlafon31.github.io/anses-medvet/ansm/` |
+| Copie des fichiers | `https://dlafon31.github.io/anses-medvet/ansm/data/<Fichier>` |
+| Métadonnées | `https://dlafon31.github.io/anses-medvet/ansm/data/meta.json` |
+
+`meta.json` contient la date de mise à jour de la base lue dans le bandeau `div.fr-header__tools`
+(« Dernière mise à jour le jj/mm/aaaa »), la date et la taille annoncées de chaque fichier, leur
+empreinte SHA-256 et les éventuelles erreurs. Si un fichier ne peut pas être téléchargé, la copie
+de la veille est conservée ; l'échec de cette étape n'empêche pas la publication de la partie ANSES.
+
+## Mise en place dans Grist
+
+Widget **Personnalisé** → URL `https://dlafon31.github.io/anses-medvet/ansm/`, accès **complet**.
+
+## Fonctionnement
+
+- **Admin** (colonnes `Table`, `Fichier`, `URL`) : fichier qui alimente chaque table. Le nom est pris
+  dans `Fichier`, à défaut dans la fin de l'`URL`.
+- Les fichiers n'ont pas d'en-tête : les **colonnes de données** (non formules) de chaque table sont
+  associées aux champs **par position**, dans l'ordre des colonnes de la table brute. Les colonnes
+  formules (références, recherches) sont ignorées.
+- Encodage détecté fichier par fichier (UTF-8, sinon Windows-1252) ; lignes vides ignorées.
+- Conversions : dates `jj/mm/aaaa` ; nombres `24,34`, `1,466,29` (milliers séparés par des
+  virgules), `65 %` → 0,65 ; le texte est conservé tel quel.
+- Comparaison : mise à jour par clé quand l'une des 3 premières colonnes est unique (ex. `Code_CIS`,
+  `Code_CIP7`), sinon comparaison ligne à ligne ; les lignes identiques ne sont jamais réécrites.
+- **Garde-fous** : une table n'est pas modifiée si le nombre de champs du fichier ne correspond pas au
+  nombre de colonnes de données, si plus de 1 % des lignes sont irrégulières, ou si le fichier contient
+  moins de la moitié des lignes de la table (fichier tronqué).
+- `Date_Export_BDD.Date_Export` reçoit la date de mise à jour de la base (non modifiée si une table a
+  été bloquée).
+- Les conditions de prescription nouvelles de `CIS_CPD_bdpm` sont ajoutées à `Ref_CPD`
+  (`Prescription_restreinte` à renseigner à la main) et listées dans le journal.
+
+Repli : **Importer des fichiers .txt…** (sélection multiple) après téléchargement manuel depuis la
+page de la BDPM ; la date de mise à jour de la base est alors demandée.

@@ -1,4 +1,4 @@
-name: Miroir du fichier ANSES
+name: Miroir des fichiers ANSES et ANSM
 
 on:
   schedule:
@@ -81,6 +81,12 @@ jobs:
                   print('   ', [str(c)[:40] for c in r])
           json.dump(inv, open('site/data/inventaire.json', 'w'), ensure_ascii=False, indent=1, default=str)
           PY
+
+      # Base de données publique des médicaments (ANSM) : fichiers texte + date de mise à jour.
+      # En cas d'échec, la copie précédente est reprise ; l'étape n'empêche pas la publication ANSES.
+      - name: Copier les fichiers de la BDPM (ANSM)
+        continue-on-error: true
+        run: python3 scripts/miroir_bdpm.py site/ansm/data https://dlafon31.github.io/anses-medvet/ansm/data
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

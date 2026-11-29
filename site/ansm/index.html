@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Actualisation base BDPM (ANSM)</title>
+<!-- API des widgets Grist (instance DINUM) -->
+<script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
+<style>
+  :root {
+    --bleu: #000091; --bleu-clair: #e3e3fd; --texte: #161616; --gris: #666; --bord: #ddd;
+    --fond: #fff; --fond-2: #f6f6f6; --ok: #18753c; --warn: #b34000; --err: #ce0500;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Marianne, Arial, sans-serif; color: var(--texte); background: var(--fond); }
+  main { padding: 16px; max-width: 980px; margin: 0 auto; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--gris); margin: 0 0 16px; }
+  .card { border: 1px solid var(--bord); border-radius: 6px; padding: 12px 14px; margin-bottom: 12px; background: var(--fond); }
+  .grid { display: grid; grid-template-columns: 180px 1fr; gap: 6px 12px; align-items: center; }
+  .grid label, .k { color: var(--gris); }
+  input[type=url], input[type=text] { width: 100%; padding: 6px 8px; border: 1px solid var(--bord); border-radius: 4px; font: inherit; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button, .btn { font: inherit; padding: 8px 14px; border-radius: 4px; border: 1px solid var(--bleu); background: var(--fond); color: var(--bleu); cursor: pointer; }
+  button.primary { background: var(--bleu); color: #fff; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .btn input { display: none; }
+  .progress { height: 6px; background: var(--fond-2); border-radius: 3px; overflow: hidden; margin: 10px 0 4px; }
+  .progress > div { height: 100%; width: 0; background: var(--bleu); transition: width .2s; }
+  #phase { color: var(--gris); min-height: 1.4em; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--bord); vertical-align: top; }
+  th { background: var(--fond-2); font-weight: 600; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .tag { display: inline-block; padding: 0 6px; border-radius: 3px; font-size: 12px; background: var(--fond-2); }
+  .tag.ok { background: #b8fec9; color: var(--ok); } .tag.err { background: #ffe9e9; color: var(--err); } .tag.chg { background: var(--bleu-clair); color: var(--bleu); }
+  #log { max-height: 260px; overflow: auto; background: var(--fond-2); border-radius: 4px; padding: 8px 10px; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; margin: 0; }
+  .warn { color: var(--warn); } .error { color: var(--err); } .okc { color: var(--ok); }
+  /* Spinner (classes compatibles Bootstrap, sans dépendance) */
+  .spinner-overlay { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 16px; background: rgba(255,255,255,.85); }
+  .spinner-border { display: inline-block; width: 3rem; height: 3rem; vertical-align: text-bottom;
+    border: .3em solid currentColor; border-right-color: transparent; border-radius: 50%;
+    animation: spinner-border .75s linear infinite; }
+  @keyframes spinner-border { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner-border { animation-duration: 1.5s; } }
+  .text-primary { color: var(--bleu); }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+    clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  .spinner-info { text-align: center; max-width: min(420px, calc(100vw - 32px)); }
+  #loaderTitle { font-weight: 600; margin-bottom: 2px; }
+  #loaderText { color: var(--gris); min-height: 2.9em; }
+  #loaderTime { font-variant-numeric: tabular-nums; color: var(--gris); font-size: 12px; }
+  .hidden { display: none; }
+  .banner { padding: 8px 12px; border-radius: 4px; margin-bottom: 12px; }
+  .banner.info { background: var(--bleu-clair); } .banner.error { background: #ffe9e9; color: var(--err); }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+      <div id="loadingSpinner" class="spinner-overlay" style="display: none;">
+        <div class="spinner-border text-primary" role="status">
+          <span class="sr-only">Chargement...</span>
+        </div>
+        <div class="spinner-info" aria-live="polite">
+          <div id="loaderTitle">Traitement en cours</div>
+          <div id="loaderText">Préparation…</div>
+          <div id="loaderTime">0 s</div>
+        </div>
+      </div>
+<main>
+  <h1>Actualisation de la base des médicaments (BDPM – ANSM)</h1>
+  <p class="sub">Télécharge les fichiers texte de la base de données publique des médicaments et met à jour les tables
+    déclarées dans la table Admin (colonnes <i>Table</i> et <i>Fichier</i>).</p>
+
+  <div id="banner" class="banner hidden"></div>
+
+  <section class="card grid">
+    <label for="url">Copie des fichiers</label>
+    <input id="url" type="url" spellcheck="false">
+    <span class="k">Mise à jour de la base</span><span id="remote">…</span>
+    <span class="k">Copie effectuée le</span><span id="fetched">…</span>
+    <span class="k">Date dans le document</span><span id="local">…</span>
+  </section>
+
+  <section class="card">
+    <div class="actions">
+      <button id="btnAnalyse" class="primary">1. Télécharger et analyser</button>
+      <button id="btnApply" disabled>2. Appliquer les modifications</button>
+      <label class="btn">Importer des fichiers .txt…<input id="file" type="file" accept=".txt" multiple></label>
+    </div>
+    <div class="progress"><div id="bar"></div></div>
+    <div id="phase"></div>
+  </section>
+
+  <section id="resultCard" class="card hidden">
+    <table>
+      <thead><tr><th>Table</th><th>Fichier</th><th>Mode</th><th class="n">Lignes fichier</th><th class="n">Ajouts</th><th class="n">Modifs</th><th class="n">Suppr.</th><th>Alertes</th></tr></thead>
+      <tbody id="result"></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <pre id="log"></pre>
+  </section>
+</main>
+
+<script src="js/bdpm.js"></script>
+<script src="js/widget.js"></script>
+</body>
+</html>
